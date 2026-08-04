@@ -2,14 +2,16 @@ name: Build cutout images
 
 on:
   push:
-    paths:
-      - ".cutout-trigger"
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   build-cutouts:
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -32,7 +34,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p assets .cutout-source
+          mkdir -p assets
           python - <<'PY'
           from pathlib import Path
           from io import BytesIO
@@ -46,7 +48,6 @@ jobs:
               "darya-yandex": "https://daria-kamins.marketing/assets/img/darya-yandex.jpg",
               "darya-google": "https://daria-kamins.marketing/assets/img/darya-google.jpg",
           }
-
           headers = {"User-Agent": "Mozilla/5.0 (compatible; DariaSiteAssetBot/1.0)"}
           session = new_session("u2net_human_seg")
 
@@ -62,24 +63,20 @@ jobs:
                   alpha_matting_background_threshold=10,
                   alpha_matting_erode_size=10,
               ).convert("RGBA")
-
-              alpha = output.getchannel("A")
-              bbox = alpha.getbbox()
+              bbox = output.getchannel("A").getbbox()
               if bbox:
                   output = output.crop(bbox)
-
               padding = max(24, round(max(output.size) * 0.025))
               canvas = Image.new("RGBA", (output.width + padding * 2, output.height + padding * 2), (0, 0, 0, 0))
               canvas.alpha_composite(output, (padding, padding))
-              canvas.save(Path("assets") / f"{name}.webp", "WEBP", quality=94, method=6, lossless=False)
+              canvas.save(Path("assets") / f"{name}.webp", "WEBP", quality=94, method=6)
 
-          logo_url = "https://daria-kamins.marketing/assets/img/logo-dk.png"
-          logo = requests.get(logo_url, headers=headers, timeout=60)
+          logo = requests.get("https://daria-kamins.marketing/assets/img/logo-dk.png", headers=headers, timeout=60)
           logo.raise_for_status()
           Path("assets/logo-dk.png").write_bytes(logo.content)
           PY
 
-      - name: Switch pages to transparent cutout assets
+      - name: Use transparent assets on every page
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -97,74 +94,41 @@ jobs:
               "assets/logo-dk.svg": "assets/logo-dk.png",
           }
 
-          for path in Path(".").glob("*.html"):
-              text = path.read_text(encoding="utf-8")
+          for path in Path('.').glob('*.html'):
+              text = path.read_text(encoding='utf-8')
               for old, new in replacements.items():
                   text = text.replace(old, new)
-              path.write_text(text, encoding="utf-8")
+              path.write_text(text, encoding='utf-8')
 
-          css_path = Path("styles.css")
-          css = css_path.read_text(encoding="utf-8")
-          marker = "/* CUTOUT IMAGE SYSTEM */"
+          css_path = Path('styles.css')
+          css = css_path.read_text(encoding='utf-8')
+          marker = '/* CUTOUT IMAGE SYSTEM */'
           if marker in css:
-              css = css.split(marker, 1)[0].rstrip() + "\n"
-
-          css += r'''
+              css = css.split(marker, 1)[0].rstrip() + '\n'
+          css += '''
 
 /* CUTOUT IMAGE SYSTEM */
-.brand-logo {
-  object-fit: contain;
-  background: transparent;
-  filter: drop-shadow(0 0 14px rgba(214,255,0,.14));
-}
-.hero-visual img,
-.inner-image img {
-  object-fit: contain;
-  background: transparent;
-  filter: drop-shadow(0 34px 50px rgba(0,0,0,.52));
-}
-.hero-visual::after {
-  height: 18%;
-  background: linear-gradient(transparent, rgba(10,11,10,.86) 96%);
-}
-.section-photo {
-  object-fit: contain;
-  object-position: 50% 100%;
-  padding: 18px 0 0;
-  border: 0;
-  border-radius: 0;
-  background: radial-gradient(circle at 50% 48%, rgba(214,255,0,.14), transparent 35%);
-  filter: drop-shadow(0 30px 48px rgba(0,0,0,.48));
-}
-.contact-portrait img {
-  object-fit: contain;
-  object-position: 50% 100%;
-  border-radius: 0;
-  background: radial-gradient(circle at 50% 48%, rgba(214,255,0,.12), transparent 35%);
-  filter: drop-shadow(0 18px 28px rgba(0,0,0,.44));
-}
-@media (max-width: 820px) {
-  .hero-visual img,
-  .inner-image img {
-    filter: drop-shadow(0 24px 36px rgba(0,0,0,.48));
-  }
-  .section-photo {
-    height: 500px;
-    padding-top: 8px;
-  }
-}
+.brand-logo{object-fit:contain;background:transparent;filter:drop-shadow(0 0 14px rgba(214,255,0,.14))}
+.hero-visual img,.inner-image img{object-fit:contain;background:transparent;filter:drop-shadow(0 34px 50px rgba(0,0,0,.52))}
+.hero-visual::after{height:18%;background:linear-gradient(transparent,rgba(10,11,10,.86) 96%)}
+.section-photo{object-fit:contain;object-position:50% 100%;padding:18px 0 0;border:0;border-radius:0;background:radial-gradient(circle at 50% 48%,rgba(214,255,0,.14),transparent 35%);filter:drop-shadow(0 30px 48px rgba(0,0,0,.48))}
+.contact-portrait img{object-fit:contain;object-position:50% 100%;border-radius:0;background:radial-gradient(circle at 50% 48%,rgba(214,255,0,.12),transparent 35%);filter:drop-shadow(0 18px 28px rgba(0,0,0,.44))}
+@media(max-width:820px){.hero-visual img,.inner-image img{filter:drop-shadow(0 24px 36px rgba(0,0,0,.48))}.section-photo{height:500px;padding-top:8px}}
 '''
-          css_path.write_text(css, encoding="utf-8")
+          css_path.write_text(css, encoding='utf-8')
           PY
 
-      - name: Remove temporary files and commit
+      - name: Commit generated site assets
         run: |
           set -euo pipefail
           rm -f .cutout-trigger
-          rm -f .github/workflows/build-cutout-images.yml
           rm -f assets/*.svg
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
           git commit -m "style: add transparent cutout portraits across site"
           git push origin main
