@@ -1,0 +1,71 @@
+/* Portrait background removal and reference-style placement */
+.hero-visual,
+.inner-image,
+.split-section,
+.contact-portrait {
+  isolation: isolate;
+}
+
+.cutout-photo {
+  background: transparent !important;
+  object-fit: contain !important;
+  opacity: 0;
+  transition: opacity .28s ease;
+  filter: url("#dk-remove-light-bg") brightness(1.08) saturate(1.08) drop-shadow(0 32px 48px rgba(0,0,0,.52));
+  transform-origin: 50% 100%;
+}
+
+.cutout-photo.cutout-ready {
+  opacity: 1;
+}
+
+.hero-visual img.cutout-photo,
+.inner-image img.cutout-photo {
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+
+.hero-visual::after {
+  height: 17% !important;
+  background: linear-gradient(transparent, rgba(9,10,9,.82) 96%) !important;
+}
+
+.section-photo.cutout-photo {
+  object-position: 50% 100% !important;
+  padding: 16px 0 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: radial-gradient(circle at 50% 48%, rgba(214,255,0,.13), transparent 36%) !important;
+  filter: url("#dk-remove-light-bg") brightness(1.08) saturate(1.08) drop-shadow(0 28px 44px rgba(0,0,0,.48));
+}
+
+.contact-portrait img.cutout-photo {
+  object-position: 50% 100% !important;
+  border-radius: 0 !important;
+  background: radial-gradient(circle at 50% 48%, rgba(214,255,0,.12), transparent 38%) !important;
+  filter: url("#dk-remove-light-bg") brightness(1.08) saturate(1.08) drop-shadow(0 16px 24px rgba(0,0,0,.44));
+}
+
+.no-svg-filters .cutout-photo {
+  mix-blend-mode: multiply;
+  filter: brightness(1.55) contrast(1.18) saturate(1.18) drop-shadow(0 30px 44px rgba(0,0,0,.48));
+  -webkit-mask-image: radial-gradient(ellipse 94% 98% at 50% 50%, #000 73%, transparent 100%);
+  mask-image: radial-gradient(ellipse 94% 98% at 50% 50%, #000 73%, transparent 100%);
+}
+
+@media (max-width: 820px) {
+  .cutout-photo {
+    filter: url("#dk-remove-light-bg") brightness(1.08) saturate(1.08) drop-shadow(0 22px 34px rgba(0,0,0,.48));
+  }
+
+  .section-photo.cutout-photo {
+    height: 500px !important;
+    padding-top: 6px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cutout-photo {
+    transition: none;
+  }
+}
