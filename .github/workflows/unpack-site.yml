@@ -3,7 +3,7 @@ name: Unpack site bundle
 on:
   push:
     paths:
-      - "site-bundle.b64"
+      - "site-bundle.ready"
 
 permissions:
   contents: write
@@ -17,12 +17,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Unpack generated site
+      - name: Assemble and unpack generated site
         shell: bash
         run: |
           set -euo pipefail
+          cat bundle/*.part > site-bundle.b64
           base64 --decode site-bundle.b64 | tar -xz
-          rm -f site-bundle.b64
+          rm -rf bundle site-bundle.b64 site-bundle.ready
 
       - name: Commit generated site
         shell: bash
