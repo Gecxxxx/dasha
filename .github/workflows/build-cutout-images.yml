@@ -1,0 +1,170 @@
+name: Build cutout images
+
+on:
+  push:
+    paths:
+      - ".cutout-trigger"
+
+permissions:
+  contents: write
+
+jobs:
+  build-cutouts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install image tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "rembg[cpu]" pillow requests
+
+      - name: Download source photos and remove backgrounds
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets .cutout-source
+          python - <<'PY'
+          from pathlib import Path
+          from io import BytesIO
+          import requests
+          from PIL import Image
+          from rembg import remove, new_session
+
+          sources = {
+              "darya-main": "https://daria-kamins.marketing/assets/img/darya-main.jpg",
+              "darya-avito": "https://daria-kamins.marketing/assets/img/darya-avito.jpg",
+              "darya-yandex": "https://daria-kamins.marketing/assets/img/darya-yandex.jpg",
+              "darya-google": "https://daria-kamins.marketing/assets/img/darya-google.jpg",
+          }
+
+          headers = {"User-Agent": "Mozilla/5.0 (compatible; DariaSiteAssetBot/1.0)"}
+          session = new_session("u2net_human_seg")
+
+          for name, url in sources.items():
+              response = requests.get(url, headers=headers, timeout=90)
+              response.raise_for_status()
+              source = Image.open(BytesIO(response.content)).convert("RGBA")
+              output = remove(
+                  source,
+                  session=session,
+                  alpha_matting=True,
+                  alpha_matting_foreground_threshold=240,
+                  alpha_matting_background_threshold=10,
+                  alpha_matting_erode_size=10,
+              ).convert("RGBA")
+
+              alpha = output.getchannel("A")
+              bbox = alpha.getbbox()
+              if bbox:
+                  output = output.crop(bbox)
+
+              padding = max(24, round(max(output.size) * 0.025))
+              canvas = Image.new("RGBA", (output.width + padding * 2, output.height + padding * 2), (0, 0, 0, 0))
+              canvas.alpha_composite(output, (padding, padding))
+              canvas.save(Path("assets") / f"{name}.webp", "WEBP", quality=94, method=6, lossless=False)
+
+          logo_url = "https://daria-kamins.marketing/assets/img/logo-dk.png"
+          logo = requests.get(logo_url, headers=headers, timeout=60)
+          logo.raise_for_status()
+          Path("assets/logo-dk.png").write_bytes(logo.content)
+          PY
+
+      - name: Switch pages to transparent cutout assets
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          replacements = {
+              "https://daria-kamins.marketing/assets/img/logo-dk.png": "assets/logo-dk.png",
+              "https://daria-kamins.marketing/assets/img/darya-main.jpg": "assets/darya-main.webp",
+              "https://daria-kamins.marketing/assets/img/darya-avito.jpg": "assets/darya-avito.webp",
+              "https://daria-kamins.marketing/assets/img/darya-yandex.jpg": "assets/darya-yandex.webp",
+              "https://daria-kamins.marketing/assets/img/darya-google.jpg": "assets/darya-google.webp",
+              "assets/darya-main.svg": "assets/darya-main.webp",
+              "assets/darya-avito.svg": "assets/darya-avito.webp",
+              "assets/darya-yandex.svg": "assets/darya-yandex.webp",
+              "assets/darya-google.svg": "assets/darya-google.webp",
+              "assets/logo-dk.svg": "assets/logo-dk.png",
+          }
+
+          for path in Path(".").glob("*.html"):
+              text = path.read_text(encoding="utf-8")
+              for old, new in replacements.items():
+                  text = text.replace(old, new)
+              path.write_text(text, encoding="utf-8")
+
+          css_path = Path("styles.css")
+          css = css_path.read_text(encoding="utf-8")
+          marker = "/* CUTOUT IMAGE SYSTEM */"
+          if marker in css:
+              css = css.split(marker, 1)[0].rstrip() + "\n"
+
+          css += r'''
+
+/* CUTOUT IMAGE SYSTEM */
+.brand-logo {
+  object-fit: contain;
+  background: transparent;
+  filter: drop-shadow(0 0 14px rgba(214,255,0,.14));
+}
+.hero-visual img,
+.inner-image img {
+  object-fit: contain;
+  background: transparent;
+  filter: drop-shadow(0 34px 50px rgba(0,0,0,.52));
+}
+.hero-visual::after {
+  height: 18%;
+  background: linear-gradient(transparent, rgba(10,11,10,.86) 96%);
+}
+.section-photo {
+  object-fit: contain;
+  object-position: 50% 100%;
+  padding: 18px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: radial-gradient(circle at 50% 48%, rgba(214,255,0,.14), transparent 35%);
+  filter: drop-shadow(0 30px 48px rgba(0,0,0,.48));
+}
+.contact-portrait img {
+  object-fit: contain;
+  object-position: 50% 100%;
+  border-radius: 0;
+  background: radial-gradient(circle at 50% 48%, rgba(214,255,0,.12), transparent 35%);
+  filter: drop-shadow(0 18px 28px rgba(0,0,0,.44));
+}
+@media (max-width: 820px) {
+  .hero-visual img,
+  .inner-image img {
+    filter: drop-shadow(0 24px 36px rgba(0,0,0,.48));
+  }
+  .section-photo {
+    height: 500px;
+    padding-top: 8px;
+  }
+}
+'''
+          css_path.write_text(css, encoding="utf-8")
+          PY
+
+      - name: Remove temporary files and commit
+        run: |
+          set -euo pipefail
+          rm -f .cutout-trigger
+          rm -f .github/workflows/build-cutout-images.yml
+          rm -f assets/*.svg
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "style: add transparent cutout portraits across site"
+          git push origin main
